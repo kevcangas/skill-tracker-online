@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Header from './components/Header';
 import StatsCards from './components/StatsCards';
 import Heatmap from './components/Heatmap';
@@ -14,6 +14,10 @@ import FilterBar from './components/FilterBar';
 import CustomFilterModal from './components/CustomFilterModal';
 import SkillSessionsChart from './components/SkillSessionsChart';
 import AuthModal from './components/AuthModal';
+import ActiveTimerBanner from './components/ActiveTimerBanner';
+import TimerWidgetCard from './components/TimerWidgetCard';
+import ToastBanner from './components/ToastBanner';
+import { usePracticeTimer } from './hooks/usePracticeTimer';
 import { getTodayString, getCurrentYear, getCurrentMonth, isSessionInTimeFilter } from './utils/dateUtils';
 import { RefreshCw, Server, AlertCircle, Target, Clock, Award, CheckSquare } from 'lucide-react';
 import { apiUrl } from './config/api';
@@ -50,7 +54,23 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState('skills'); // 'skills' | 'sessions' | 'milestones' | 'tasks'
   const [selectedSkillFilter, setSelectedSkillFilter] = useState('');
-  const [isDarkMode, setIsDarkMode] = useState(true);
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('skill_tracker_theme');
+      return saved ? saved === 'dark' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('skill_tracker_theme', isDarkMode ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+    document.body.classList.toggle('light-mode-body', !isDarkMode);
+  }, [isDarkMode]);
 
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [isSkillModalOpen, setIsSkillModalOpen] = useState(false);
@@ -58,6 +78,39 @@ export default function App() {
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [editingSkill, setEditingSkill] = useState(null);
   const [selectedSkillId, setSelectedSkillId] = useState('');
+  const [logModalDuration, setLogModalDuration] = useState(45);
+  const [logModalNotes, setLogModalNotes] = useState('');
+  const [confirmDeleteSkill, setConfirmDeleteSkill] = useState(null);
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((message, onUndo = null) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, onUndo });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 4500);
+  }, []);
+
+  const handlePomodoroComplete = useCallback((info) => {
+    setSelectedSkillId(info.skillId);
+    setLogModalDuration(info.durationMinutes);
+    setLogModalNotes(`Sesión Pomodoro (${info.durationMinutes}m)`);
+    setIsLogModalOpen(true);
+    showToast(`¡Pomodoro de ${info.durationMinutes}m completado!`);
+  }, [showToast]);
+
+  const {
+    timer,
+    elapsedSeconds,
+    remainingSeconds,
+    progress,
+    startStopwatch,
+    startPomodoro,
+    togglePause,
+    cancelTimer,
+    stopAndCollect
+  } = usePracticeTimer({ onPomodoroComplete: handlePomodoroComplete });
 
   // Time Filter State matching Android version
   const [timeFilter, setTimeFilter] = useState('all'); // 'all' | 'week' | 'month' | 'year' | 'custom'
@@ -415,7 +468,12 @@ export default function App() {
   };
 
   const handleToggleArchiveSkill = async (skill) => {
-    await handleUpdateSkill(skill.id, { is_archived: !skill.is_archived });
+    const prevArchived = !!skill.is_archived;
+    await handleUpdateSkill(skill.id, { is_archived: !prevArchived });
+    showToast(
+      prevArchived ? `"${skill.name}" restaurada` : `"${skill.name}" archivada`,
+      () => handleUpdateSkill(skill.id, { is_archived: prevArchived })
+    );
   };
 
   const handleDeleteSkill = async (skillId) => {
@@ -427,7 +485,11 @@ export default function App() {
         }
       });
       if (res.ok) {
+        if (timer.isActive && timer.skillId === skillId) {
+          cancelTimer();
+        }
         await fetchDashboardData();
+        showToast('Habilidad eliminada');
       }
     } catch (err) {
       console.error("Delete skill error:", err);
@@ -498,6 +560,10 @@ export default function App() {
       });
       if (res.ok) {
         await fetchDashboardData();
+        showToast(
+          isCompleted ? 'Tarea completada' : 'Tarea marcada como pendiente',
+          () => handleToggleTaskComplete(taskId, !isCompleted)
+        );
       }
     } catch (err) {
       console.error("Toggle task complete error:", err);
@@ -506,6 +572,20 @@ export default function App() {
 
   const handleQuickLog = (skillId) => {
     setSelectedSkillId(skillId);
+    setLogModalDuration(45);
+    setLogModalNotes('');
+    setIsLogModalOpen(true);
+  };
+
+  const handleStopAndSaveTimer = () => {
+    const info = stopAndCollect();
+    setSelectedSkillId(info.skillId);
+    setLogModalDuration(info.durationMinutes);
+    setLogModalNotes(
+      info.mode === 'pomodoro'
+        ? `Sesión Pomodoro (${info.durationMinutes}m)`
+        : `Sesión con cronómetro (${info.durationMinutes}m)`
+    );
     setIsLogModalOpen(true);
   };
 
@@ -560,7 +640,12 @@ export default function App() {
         currentUser={currentUser}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onLogout={handleLogout}
-        onOpenLog={() => { setSelectedSkillId(stats.skills[0]?.id || ''); setIsLogModalOpen(true); }}
+        onOpenLog={() => {
+          setSelectedSkillId(stats.skills[0]?.id || '');
+          setLogModalDuration(45);
+          setLogModalNotes('');
+          setIsLogModalOpen(true);
+        }}
         onOpenSkill={() => setIsSkillModalOpen(true)}
         onOpenBackup={() => setIsBackupModalOpen(true)}
         onSync={handleSync}
@@ -583,6 +668,16 @@ export default function App() {
         </div>
       ) : (
         <>
+          <ActiveTimerBanner
+            timer={timer}
+            elapsedSeconds={elapsedSeconds}
+            remainingSeconds={remainingSeconds}
+            progress={progress}
+            onTogglePause={togglePause}
+            onStopAndSave={handleStopAndSaveTimer}
+            onCancel={cancelTimer}
+          />
+
           <FilterBar
             timeFilter={timeFilter}
             setTimeFilter={setTimeFilter}
@@ -677,7 +772,7 @@ export default function App() {
               onClick={() => setActiveTab('tasks')}
             >
               <CheckSquare size={16} color="#34D399" />
-              <span>Tareas ({stats.tasks.length})</span>
+              <span>Tareas ({(stats.tasks || []).filter(t => !t.is_completed).length})</span>
             </button>
           </div>
 
@@ -693,8 +788,12 @@ export default function App() {
                   <Heatmap heatmapData={stats.heatmap} />
                   <SkillList
                     skills={stats.skills}
+                    activeTimerSkillId={timer.isActive ? timer.skillId : ''}
                     onQuickLog={handleQuickLog}
+                    onStartStopwatch={startStopwatch}
+                    onStartPomodoro={startPomodoro}
                     onEditSkill={handleEditSkill}
+                    onRequestDeleteSkill={(skill) => setConfirmDeleteSkill(skill)}
                     onDeleteSkill={handleDeleteSkill}
                     onToggleArchiveSkill={handleToggleArchiveSkill}
                     onViewSkillSessions={handleViewSkillSessions}
@@ -742,6 +841,20 @@ export default function App() {
             </div>
 
             <div>
+              {/* Timer & Pomodoro Sidebar Widget */}
+              <TimerWidgetCard
+                skills={stats.skills}
+                timer={timer}
+                elapsedSeconds={elapsedSeconds}
+                remainingSeconds={remainingSeconds}
+                progress={progress}
+                onStartStopwatch={startStopwatch}
+                onStartPomodoro={startPomodoro}
+                onTogglePause={togglePause}
+                onStopAndSave={handleStopAndSaveTimer}
+                onCancel={cancelTimer}
+              />
+
               {/* Category Hours Breakdown Card */}
               <div className="glass-card" style={{ marginBottom: '24px' }}>
                 <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '16px' }}>Distribución por Categorías</h3>
@@ -794,6 +907,8 @@ export default function App() {
         onClose={() => setIsLogModalOpen(false)}
         skills={stats.skills}
         defaultSkillId={selectedSkillId}
+        defaultDuration={logModalDuration}
+        defaultNotes={logModalNotes}
         onSubmit={handleCreateLog}
       />
 
@@ -846,6 +961,49 @@ export default function App() {
         onRegister={handleRegister}
         canClose={!!currentUser}
         sessionNotice={sessionNotice}
+      />
+
+      {/* Delete Skill Confirmation Modal */}
+      {confirmDeleteSkill && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: '420px' }}>
+            <h3 style={{ fontSize: '18px', fontWeight: 700, marginBottom: '10px' }}>
+              Eliminar habilidad
+            </h3>
+            <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '22px', lineHeight: 1.5 }}>
+              ¿Estás seguro de eliminar <strong>"{confirmDeleteSkill.name}"</strong>? También se eliminarán sus sesiones, tareas e hitos asociados.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                className="btn-secondary"
+                onClick={() => setConfirmDeleteSkill(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                className="btn-primary"
+                style={{ background: '#EF4444' }}
+                onClick={() => {
+                  const id = confirmDeleteSkill.id;
+                  setConfirmDeleteSkill(null);
+                  handleDeleteSkill(id);
+                }}
+              >
+                Eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ToastBanner
+        toast={toast}
+        onUndo={() => {
+          const fn = toast?.onUndo;
+          setToast(null);
+          if (fn) fn();
+        }}
+        onDismiss={() => setToast(null)}
       />
     </div>
   );

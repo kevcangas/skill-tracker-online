@@ -1,11 +1,17 @@
-import React, { useState } from 'react';
-import { Target, Play, Edit3, Trash2, Clock, ListFilter, Award, CheckSquare, Archive, RefreshCw, ChevronDown, ChevronUp, Flame } from 'lucide-react';
-
+import React, { useState, useMemo } from 'react';
+import {
+  Play, Edit3, Trash2, Clock, ListFilter, Award, CheckSquare,
+  Archive, ChevronDown, ChevronUp, Flame, Search, X, Timer
+} from 'lucide-react';
 
 export default function SkillList({
   skills = [],
+  activeTimerSkillId = '',
   onQuickLog,
+  onStartStopwatch,
+  onStartPomodoro,
   onEditSkill,
+  onRequestDeleteSkill,
   onDeleteSkill,
   onToggleArchiveSkill,
   onViewSkillSessions,
@@ -14,21 +20,47 @@ export default function SkillList({
 }) {
   const [showArchived, setShowArchived] = useState(false);
   const [expandedSkillIds, setExpandedSkillIds] = useState({});
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('Todas');
 
   const toggleExpand = (skillId) => {
-    setExpandedSkillIds(prev => ({
+    setExpandedSkillIds((prev) => ({
       ...prev,
       [skillId]: !prev[skillId]
     }));
   };
 
-  const activeSkills = skills.filter(s => !s.is_archived);
-  const archivedSkills = skills.filter(s => s.is_archived);
-  const displayedSkills = showArchived ? archivedSkills : activeSkills;
+  const activeSkills = skills.filter((s) => !s.is_archived);
+  const archivedSkills = skills.filter((s) => s.is_archived);
+  const tabSkills = showArchived ? archivedSkills : activeSkills;
+
+  const availableCategories = useMemo(() => {
+    const map = new Map();
+    skills.forEach((s) => {
+      const name = s.category_name || s.category || 'General';
+      if (!map.has(name)) {
+        map.set(name, s.category_color || '#6B7280');
+      }
+    });
+    return Array.from(map.entries()).map(([name, color]) => ({ name, color }));
+  }, [skills]);
+
+  const displayedSkills = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tabSkills.filter((s) => {
+      const cat = s.category_name || s.category || 'General';
+      const matchCat = selectedCategory === 'Todas' || cat.toLowerCase() === selectedCategory.toLowerCase();
+      const matchSearch =
+        !q ||
+        (s.name && s.name.toLowerCase().includes(q)) ||
+        (s.description && s.description.toLowerCase().includes(q));
+      return matchCat && matchSearch;
+    });
+  }, [tabSkills, searchQuery, selectedCategory]);
 
   return (
     <div className="glass-card" style={{ marginBottom: '24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '12px' }}>
         <h2 style={{ fontSize: '18px', fontWeight: 700 }}>Tus Habilidades</h2>
 
         {/* Active vs Archived Toggle */}
@@ -66,23 +98,82 @@ export default function SkillList({
         </div>
       </div>
 
+      {/* Search & Category Filter Chips */}
+      {skills.length > 0 && (
+        <div style={{ marginBottom: '16px' }}>
+          <div className="skill-search-bar">
+            <Search size={15} color="#94A3B8" />
+            <input
+              type="text"
+              placeholder="Buscar habilidad..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', display: 'flex' }}
+                aria-label="Limpiar búsqueda"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+
+          <div className="category-chips-row">
+            <button
+              type="button"
+              className={`category-chip ${selectedCategory === 'Todas' ? 'active' : ''}`}
+              onClick={() => setSelectedCategory('Todas')}
+            >
+              Todas
+            </button>
+            {availableCategories.map((cat) => (
+              <button
+                type="button"
+                key={cat.name}
+                className={`category-chip ${selectedCategory === cat.name ? 'active' : ''}`}
+                onClick={() => setSelectedCategory(cat.name)}
+              >
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    backgroundColor: selectedCategory === cat.name ? '#FFFFFF' : cat.color,
+                    display: 'inline-block'
+                  }}
+                />
+                <span>{cat.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {displayedSkills.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '40px 20px', color: '#94A3B8' }}>
-          {showArchived
-            ? 'No hay habilidades archivadas.'
-            : 'No hay habilidades activas. ¡Haz clic en "Nueva Habilidad" arriba para empezar!'}
+          {tabSkills.length > 0
+            ? 'Sin coincidencias con la búsqueda o categoría seleccionada.'
+            : showArchived
+              ? 'No hay habilidades archivadas.'
+              : 'No hay habilidades activas. ¡Haz clic en "Nueva Habilidad" arriba para empezar!'}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {displayedSkills.map((skill) => {
             const isExpanded = Boolean(expandedSkillIds[skill.id]);
+            const isTimerActiveHere = activeTimerSkillId === skill.id;
 
             return (
               <div
                 key={skill.id}
                 style={{
                   background: 'rgba(15, 23, 42, 0.6)',
-                  border: '1px solid rgba(255, 255, 255, 0.05)',
+                  border: isTimerActiveHere
+                    ? '1px solid rgba(59, 130, 246, 0.6)'
+                    : '1px solid rgba(255, 255, 255, 0.05)',
                   borderRadius: '12px',
                   padding: '14px 16px',
                   display: 'flex',
@@ -103,7 +194,7 @@ export default function SkillList({
                       }}
                     />
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <h3 style={{ fontSize: '16px', fontWeight: 700 }}>{skill.name}</h3>
                         <span style={{ fontSize: '11px', color: '#94A3B8', background: 'rgba(255, 255, 255, 0.05)', padding: '1px 6px', borderRadius: '4px' }}>
                           {skill.category_name || 'General'}
@@ -116,7 +207,7 @@ export default function SkillList({
                   </div>
 
                   {/* Top Action Row */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: '#60A5FA', background: 'rgba(59, 130, 246, 0.1)', padding: '4px 10px', borderRadius: '8px', fontWeight: 700 }}>
                       <Clock size={13} />
                       <span>{skill.practiced_hours} hrs</span>
@@ -142,13 +233,12 @@ export default function SkillList({
                       </div>
                     )}
 
-
                     <button
                       className="btn-primary"
-                      style={{ padding: '6px 10px', fontSize: '11px' }}
+                      style={{ padding: '6px 10px', fontSize: '11px', height: '30px' }}
                       onClick={() => onQuickLog(skill.id)}
                     >
-                      <Play size={13} />
+                      <Play size={12} />
                       <span>+ Practicar</span>
                     </button>
 
@@ -166,9 +256,45 @@ export default function SkillList({
                 {isExpanded && (
                   <div style={{ paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.05)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {onStartStopwatch && (
+                        <button
+                          className="btn-secondary"
+                          style={{
+                            padding: '6px 10px',
+                            fontSize: '11px',
+                            height: '32px',
+                            borderColor: 'rgba(59, 130, 246, 0.35)',
+                            background: 'rgba(59, 130, 246, 0.12)',
+                            color: '#93C5FD'
+                          }}
+                          onClick={() => onStartStopwatch(skill)}
+                        >
+                          <Play size={13} />
+                          <span>Cronómetro</span>
+                        </button>
+                      )}
+
+                      {onStartPomodoro && (
+                        <button
+                          className="btn-secondary"
+                          style={{
+                            padding: '6px 10px',
+                            fontSize: '11px',
+                            height: '32px',
+                            borderColor: 'rgba(239, 68, 68, 0.35)',
+                            background: 'rgba(239, 68, 68, 0.12)',
+                            color: '#FCA5A5'
+                          }}
+                          onClick={() => onStartPomodoro(skill, 25)}
+                        >
+                          <Timer size={13} />
+                          <span>Pomodoro 25m</span>
+                        </button>
+                      )}
+
                       <button
                         className="btn-secondary"
-                        style={{ padding: '6px 10px', fontSize: '11px' }}
+                        style={{ padding: '6px 10px', fontSize: '11px', height: '32px' }}
                         onClick={() => onViewSkillSessions && onViewSkillSessions(skill.id)}
                       >
                         <ListFilter size={13} color="#60A5FA" />
@@ -177,7 +303,7 @@ export default function SkillList({
 
                       <button
                         className="btn-secondary"
-                        style={{ padding: '6px 10px', fontSize: '11px' }}
+                        style={{ padding: '6px 10px', fontSize: '11px', height: '32px' }}
                         onClick={() => onViewSkillMilestones && onViewSkillMilestones(skill.id)}
                       >
                         <Award size={13} color="#A78BFA" />
@@ -186,7 +312,7 @@ export default function SkillList({
 
                       <button
                         className="btn-secondary"
-                        style={{ padding: '6px 10px', fontSize: '11px' }}
+                        style={{ padding: '6px 10px', fontSize: '11px', height: '32px' }}
                         onClick={() => onViewSkillTasks && onViewSkillTasks(skill.id)}
                       >
                         <CheckSquare size={13} color="#34D399" />
@@ -195,7 +321,7 @@ export default function SkillList({
 
                       <button
                         className="btn-secondary"
-                        style={{ padding: '6px 10px', fontSize: '11px' }}
+                        style={{ padding: '6px 10px', fontSize: '11px', height: '32px' }}
                         onClick={() => onEditSkill(skill)}
                       >
                         <Edit3 size={13} color="#94A3B8" />
@@ -204,7 +330,7 @@ export default function SkillList({
 
                       <button
                         className="btn-secondary"
-                        style={{ padding: '6px 10px', fontSize: '11px' }}
+                        style={{ padding: '6px 10px', fontSize: '11px', height: '32px' }}
                         onClick={() => onToggleArchiveSkill && onToggleArchiveSkill(skill)}
                       >
                         <Archive size={13} color="#F59E0B" />
@@ -213,9 +339,11 @@ export default function SkillList({
 
                       <button
                         className="btn-secondary"
-                        style={{ padding: '6px 8px', fontSize: '11px' }}
+                        style={{ padding: '6px 8px', fontSize: '11px', height: '32px' }}
                         onClick={() => {
-                          if (window.confirm(`¿Estás seguro de eliminar "${skill.name}"?`)) {
+                          if (onRequestDeleteSkill) {
+                            onRequestDeleteSkill(skill);
+                          } else if (onDeleteSkill) {
                             onDeleteSkill(skill.id);
                           }
                         }}

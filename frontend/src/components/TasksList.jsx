@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { CheckSquare, Plus, CheckCircle2, Circle, Calendar, Filter, ChevronDown, ChevronUp, Edit2, Trash2 } from 'lucide-react';
+import { CheckSquare, Plus, CheckCircle2, Circle, Filter, ChevronDown, ChevronUp, Edit2, Trash2 } from 'lucide-react';
 import EditTaskModal from './EditTaskModal';
+import { sortPendingTasks, isTaskOverdue } from '../utils/analyticsUtils';
 
 export default function TasksList({
   tasks = [],
@@ -34,7 +35,7 @@ export default function TasksList({
     ? tasks.filter((t) => t.skill_id === filterId)
     : tasks;
 
-  const pendingTasks = filteredTasks.filter((t) => !t.is_completed);
+  const pendingTasks = sortPendingTasks(filteredTasks.filter((t) => !t.is_completed));
   const completedTasks = filteredTasks.filter((t) => t.is_completed);
 
   const getPriorityBadge = (prio) => {
@@ -74,7 +75,7 @@ export default function TasksList({
       setDueDate('');
       setIsFormOpen(false);
     } catch (err) {
-      console.error("Create task error:", err);
+      console.error('Create task error:', err);
     } finally {
       setLoading(false);
     }
@@ -188,6 +189,7 @@ export default function TasksList({
         <span>
           Pendientes: <strong>{pendingTasks.length}</strong> | Completadas: <strong>{completedTasks.length}</strong>
         </span>
+        <span>Ordenadas por prioridad y fecha</span>
       </div>
 
       {/* Active Pending Tasks */}
@@ -197,66 +199,74 @@ export default function TasksList({
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' }}>
-          {pendingTasks.map((t) => (
-            <div
-              key={t.id}
-              style={{
-                background: 'rgba(15, 23, 42, 0.6)',
-                border: '1px solid rgba(255, 255, 255, 0.05)',
-                borderRadius: '8px',
-                padding: '12px 14px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <button
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-                  onClick={() => onToggleTaskComplete && onToggleTaskComplete(t.id, true)}
-                  title="Marcar como completada"
-                >
-                  <Circle size={18} color="#94A3B8" />
-                </button>
-                <div>
-                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span>{t.title}</span>
-                    {getPriorityBadge(t.priority)}
-                  </div>
-                  <div style={{ fontSize: '12px', color: '#94A3B8', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: t.category_color }} />
-                    <span>{t.skill_name}</span>
-                    {t.due_date && (
-                      <span style={{ marginLeft: '8px', color: '#FCA5A5' }}>
-                        📅 Límite: {formatDate(t.due_date)}
-                      </span>
-                    )}
+          {pendingTasks.map((t) => {
+            const overdue = isTaskOverdue(t.due_date);
+            return (
+              <div
+                key={t.id}
+                style={{
+                  background: 'rgba(15, 23, 42, 0.6)',
+                  border: overdue ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid rgba(255, 255, 255, 0.05)',
+                  borderRadius: '8px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <button
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                    onClick={() => onToggleTaskComplete && onToggleTaskComplete(t.id, true)}
+                    title="Marcar como completada"
+                  >
+                    <Circle size={18} color="#94A3B8" />
+                  </button>
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 600, color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span>{t.title}</span>
+                      {getPriorityBadge(t.priority)}
+                      {overdue && (
+                        <span style={{ fontSize: '10px', background: 'rgba(239, 68, 68, 0.25)', color: '#FCA5A5', padding: '1px 7px', borderRadius: '10px', fontWeight: 700 }}>
+                          Vencida
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#94A3B8', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: t.category_color }} />
+                      <span>{t.skill_name}</span>
+                      {t.due_date && (
+                        <span style={{ marginLeft: '8px', color: overdue ? '#F87171' : '#94A3B8', fontWeight: overdue ? 700 : 400 }}>
+                          Límite: {formatDate(t.due_date)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <button
-                  style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: '4px', borderRadius: '4px' }}
-                  onClick={() => setEditingTask(t)}
-                  title="Editar tarea"
-                >
-                  <Edit2 size={14} />
-                </button>
-                <button
-                  style={{ background: 'none', border: 'none', color: '#FCA5A5', cursor: 'pointer', padding: '4px', borderRadius: '4px' }}
-                  onClick={() => {
-                    if (window.confirm('¿Estás seguro de que deseas eliminar esta tarea?')) {
-                      onDeleteTask && onDeleteTask(t.id);
-                    }
-                  }}
-                  title="Eliminar tarea"
-                >
-                  <Trash2 size={14} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <button
+                    style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: '4px', borderRadius: '4px' }}
+                    onClick={() => setEditingTask(t)}
+                    title="Editar tarea"
+                  >
+                    <Edit2 size={14} />
+                  </button>
+                  <button
+                    style={{ background: 'none', border: 'none', color: '#FCA5A5', cursor: 'pointer', padding: '4px', borderRadius: '4px' }}
+                    onClick={() => {
+                      if (window.confirm('¿Estás seguro de que deseas eliminar esta tarea?')) {
+                        onDeleteTask && onDeleteTask(t.id);
+                      }
+                    }}
+                    title="Eliminar tarea"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
