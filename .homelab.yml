@@ -1,7 +1,7 @@
 app_name: skill_tracker
 port: 3000
 services:
-  - name: frontend
+  - name: SkillTracker
     container: skill_tracker_frontend
     port: 3000
     subdomain: skilltracker
